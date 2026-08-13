@@ -1,0 +1,505 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Secondary Dominant Challenge</title>
+<script src="https://www.verovio.org/javascript/latest/verovio-toolkit-wasm.js" defer></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f3ef;color:#222;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.app{width:min(500px,94vw);margin:32px auto}
+h1{text-align:center;margin:0 0 6px;font-size:2rem}
+.sub{text-align:center;color:#666;margin:0 0 22px}
+.card{background:#fff;border-radius:18px;padding:26px;box-shadow:0 5px 20px rgba(0,0,0,.07);text-align:center}
+#key{font-size:1.35rem;font-weight:700;margin-bottom:4px}
+#status{min-height:22px;color:#777;font-size:.9rem;margin-bottom:4px}
+#notation{width:100%;height:250px;margin:0 auto;overflow:hidden;display:flex;justify-content:center;align-items:flex-start}
+#notation svg{display:block;width:auto;height:100%;margin:0 auto}
+.question{color:#555;margin:0 0 7px}
+.choices{display:grid;grid-template-columns:repeat(2,1fr);gap:11px;max-width:570px;margin:auto}
+button{font:inherit;font-weight:650;border:2px solid #d5d5d5;background:#fff;border-radius:12px;padding:14px;cursor:pointer}
+button:hover{border-color:#777}
+button.correct{background:#e8f6ea;border-color:#3d9852}
+button.wrong{background:#fdeaea;border-color:#c94c48}
+button:disabled{cursor:default}
+button.gap{visibility:hidden;pointer-events:none}
+#feedback{min-height:30px;margin:17px 0 5px;font-weight:650}
+#next{display:none;background:#222;color:#fff;border-color:#222;min-width:170px}
+#score{margin-top:17px;color:#666;font-size:.95rem}
+.inversion-row{display:flex;align-items:center;justify-content:center;gap:8px;margin:12px auto 0;flex-wrap:wrap;color:#555}
+.inversion-row span{font-size:.95rem;margin-right:2px}
+button.inv{padding:8px 13px;font-size:.9rem;font-weight:600}
+button.inv:disabled{opacity:1}
+@media(max-width:520px){.choices{grid-template-columns:1fr}.card{padding:20px 12px}}
+</style>
+</head>
+<body>
+<div class="app">
+<h1>Secondary Dominant ID</h1>
+<p class="sub">Identify the secondary dominant and its inversion.</p>
+<div class="card">
+<div id="key"></div>
+<div id="status">Loading notation engine…</div>
+<div id="notation"></div>
+<p class="question">Which secondary dominant is this?</p>
+<div class="choices" id="choices"></div>
+<div class="inversion-row">
+  <span>Inversion:</span>
+  <button type="button" class="inv" data-inversion="root">7</button>
+  <button type="button" class="inv" data-inversion="6">65</button>
+  <button type="button" class="inv" data-inversion="6-4-3">43</button>
+  <button type="button" class="inv" data-inversion="4-2">42</button>
+</div>
+<div id="feedback"></div>
+<button id="next">Next</button>
+<div id="score">Score: 0 / 0</div>
+</div>
+</div>
+
+<script>
+const MAJOR_KEYS = [
+  {name:"C major",tonic:"C",pc:0,sigType:null,sigCount:0,mode:"major"},
+  {name:"G major",tonic:"G",pc:7,sigType:"s",sigCount:1,mode:"major"},
+  {name:"D major",tonic:"D",pc:2,sigType:"s",sigCount:2,mode:"major"},
+  {name:"A major",tonic:"A",pc:9,sigType:"s",sigCount:3,mode:"major"},
+  {name:"E major",tonic:"E",pc:4,sigType:"s",sigCount:4,mode:"major"},
+  {name:"B major",tonic:"B",pc:11,sigType:"s",sigCount:5,mode:"major"},
+  {name:"F♯ major",tonic:"F#",pc:6,sigType:"s",sigCount:6,mode:"major"},
+  {name:"F major",tonic:"F",pc:5,sigType:"f",sigCount:1,mode:"major"},
+  {name:"B♭ major",tonic:"Bb",pc:10,sigType:"f",sigCount:2,mode:"major"},
+  {name:"E♭ major",tonic:"Eb",pc:3,sigType:"f",sigCount:3,mode:"major"},
+  {name:"A♭ major",tonic:"Ab",pc:8,sigType:"f",sigCount:4,mode:"major"},
+  {name:"D♭ major",tonic:"Db",pc:1,sigType:"f",sigCount:5,mode:"major"}
+];
+
+const MINOR_KEYS = [
+  {name:"A minor",tonic:"A",pc:9,sigType:null,sigCount:0,mode:"minor"},
+  {name:"E minor",tonic:"E",pc:4,sigType:"s",sigCount:1,mode:"minor"},
+  {name:"B minor",tonic:"B",pc:11,sigType:"s",sigCount:2,mode:"minor"},
+  {name:"F♯ minor",tonic:"F#",pc:6,sigType:"s",sigCount:3,mode:"minor"},
+  {name:"C♯ minor",tonic:"C#",pc:1,sigType:"s",sigCount:4,mode:"minor"},
+  {name:"G♯ minor",tonic:"G#",pc:8,sigType:"s",sigCount:5,mode:"minor"},
+  {name:"D minor",tonic:"D",pc:2,sigType:"f",sigCount:1,mode:"minor"},
+  {name:"G minor",tonic:"G",pc:7,sigType:"f",sigCount:2,mode:"minor"},
+  {name:"C minor",tonic:"C",pc:0,sigType:"f",sigCount:3,mode:"minor"},
+  {name:"F minor",tonic:"F",pc:5,sigType:"f",sigCount:4,mode:"minor"},
+  {name:"B♭ minor",tonic:"Bb",pc:10,sigType:"f",sigCount:5,mode:"minor"},
+  {name:"E♭ minor",tonic:"Eb",pc:3,sigType:"f",sigCount:6,mode:"minor"}
+];
+
+const LETTERS=["C","D","E","F","G","A","B"];
+const NAT={C:0,D:2,E:4,F:5,G:7,A:9,B:11};
+
+const MAJOR_TARGETS=[
+  {key:"ii",label:"V7/ii",degree:1},
+  {key:"iii",label:"V7/iii",degree:2},
+  {key:"IV",label:"V7/IV",degree:3},
+  {key:"V",label:"V7/V",degree:4},
+  {key:"vi",label:"V7/vi",degree:5}
+];
+
+const MINOR_TARGETS=[
+  {key:"ii",label:"",degree:1,gap:true},
+  {key:"III",label:"V7/III",degree:2},
+  {key:"iv",label:"V7/iv",degree:3},
+  {key:"V",label:"V7/V",degree:4},
+  {key:"VI",label:"V7/VI",degree:5}
+];
+
+const MAJOR_INTERVALS=[0,2,4,5,7,9,11];
+const MINOR_NATURAL_INTERVALS=[0,2,3,5,7,8,10];
+
+let vrvToolkit=null,current=null,correctCount=0,total=0;
+
+function mod(n,m){return((n%m)+m)%m}
+function parseNote(note){return{letter:note[0],acc:note.slice(1)}}
+function notePC(note){
+  const p=parseNote(note);
+  let pc=NAT[p.letter];
+  for(const c of p.acc)pc+=c==="#"?1:-1;
+  return mod(pc,12);
+}
+
+function spellWithLetter(letter,desiredPC){
+  let diff=mod(desiredPC-NAT[letter],12);
+  if(diff>6)diff-=12;
+  if(diff===0)return letter;
+  if(diff===1)return letter+"#";
+  if(diff===2)return letter+"##";
+  if(diff===-1)return letter+"b";
+  if(diff===-2)return letter+"bb";
+  throw new Error("Unexpected spelling distance");
+}
+
+function targetPitch(key,degree){
+  if(key.mode==="major")return mod(key.pc+MAJOR_INTERVALS[degree],12);
+  return mod(key.pc+MINOR_NATURAL_INTERVALS[degree],12);
+}
+
+function spellSecondaryDominant(key,target){
+  const degree=target.degree;
+  const tonicLetterIndex=LETTERS.indexOf(key.tonic[0]);
+  const targetLetter=LETTERS[mod(tonicLetterIndex+degree,7)];
+  const targetPC=targetPitch(key,degree);
+
+  const rootPC=mod(targetPC+7,12);
+  const rootLetter=LETTERS[mod(LETTERS.indexOf(targetLetter)+4,7)];
+
+  const root=spellWithLetter(rootLetter,rootPC);
+  const thirdLetter=LETTERS[mod(LETTERS.indexOf(rootLetter)+2,7)];
+  const fifthLetter=LETTERS[mod(LETTERS.indexOf(rootLetter)+4,7)];
+  const seventhLetter=LETTERS[mod(LETTERS.indexOf(rootLetter)+6,7)];
+
+  return{
+    root,
+    third:spellWithLetter(thirdLetter,mod(rootPC+4,12)),
+    fifth:spellWithLetter(fifthLetter,mod(rootPC+7,12)),
+    seventh:spellWithLetter(seventhLetter,mod(rootPC+10,12))
+  };
+}
+
+/*
+  Eight musically selected templates, transcribed as chord-tone roles
+  with explicit register. These are the user's two voicings for each
+  inversion, applied to the C7 test that was already verified in Verovio.
+*/
+const VOICING_TEMPLATES = {
+  "root":[
+    [
+      {staff:2,note:"C3",tone:0},{staff:2,note:"G3",tone:2},
+      {staff:1,note:"E4",tone:1},{staff:1,note:"Bb4",tone:3}
+    ],
+    [
+      {staff:2,note:"C3",tone:0},{staff:2,note:"Bb3",tone:3},
+      {staff:1,note:"G4",tone:2},{staff:1,note:"E5",tone:1}
+    ]
+  ],
+  "6":[
+    [
+      {staff:2,note:"E3",tone:1},{staff:2,note:"Bb3",tone:3},
+      {staff:1,note:"G4",tone:2},{staff:1,note:"C5",tone:0}
+    ],
+    [
+      {staff:2,note:"E3",tone:1},{staff:2,note:"C4",tone:0},
+      {staff:1,note:"G4",tone:2},{staff:1,note:"Bb4",tone:3}
+    ]
+  ],
+  "6-4-3":[
+    [
+      {staff:2,note:"G3",tone:2},{staff:2,note:"C4",tone:0},
+      {staff:1,note:"E4",tone:1},{staff:1,note:"Bb4",tone:3}
+    ],
+    [
+      {staff:2,note:"G3",tone:2},{staff:2,note:"Bb3",tone:3},
+      {staff:1,note:"E4",tone:1},{staff:1,note:"C5",tone:0}
+    ]
+  ],
+  "4-2":[
+    [
+      {staff:2,note:"Bb3",tone:3},{staff:2,note:"C4",tone:0},
+      {staff:1,note:"E4",tone:1},{staff:1,note:"G4",tone:2}
+    ],
+    [
+      {staff:2,note:"Bb3",tone:3},{staff:2,note:"C4",tone:0},
+      {staff:1,note:"G4",tone:2},{staff:1,note:"E5",tone:1}
+    ]
+  ]
+};
+
+function absoluteParts(note){
+  const m=note.match(/^([A-Ga-g])([#b]*)(\d+)$/);
+  if(!m)throw new Error("Invalid pitch: "+note);
+  return {letter:m[1].toUpperCase(),acc:m[2],oct:Number(m[3])};
+}
+
+function pitchClass(note){
+  const p=absoluteParts(note);
+  let pc=NAT[p.letter];
+  for(const c of p.acc)pc+=c==="#"?1:-1;
+  return mod(pc,12);
+}
+
+function midiPitch(note){
+  const p=absoluteParts(note);
+  return (p.oct+1)*12+pitchClass(note);
+}
+
+function simpleTransposeAmount(root){
+  const pc=notePC(root);
+  if(pc===0)return 0;
+  if(pc===1)return 1; // C# up
+  if(pc===2)return 2; // D up
+  if(pc===3)return 3; // Eb up
+  return pc-12;       // everything else down
+}
+
+function respellAtMidi(midi,targetNote){
+  const p=parseNote(targetNote);
+  let spelledPC=NAT[p.letter];
+  for(const c of p.acc)spelledPC+=c==="#"?1:-1;
+  spelledPC=mod(spelledPC,12);
+
+  let octave=Math.floor(midi/12)-1;
+  let candidate=(octave+1)*12+spelledPC;
+  while(candidate<midi){octave++;candidate+=12;}
+  while(candidate>midi){octave--;candidate-=12;}
+
+  return {
+    note:targetNote,
+    letter:p.letter,
+    acc:p.acc,
+    octave
+  };
+}
+
+function templateNotes(chord,inversion,templateIndex){
+  const tones=[chord.root,chord.third,chord.fifth,chord.seventh];
+  const shift=simpleTransposeAmount(chord.root);
+  const template=VOICING_TEMPLATES[inversion][templateIndex];
+
+  /*
+    Apply ONE and only one transposition amount to every pitch in the
+    prototype voicing. The template itself determines the spacing.
+  */
+  return template.map(v=>{
+    const soundingMidi=midiPitch(v.note)+shift;
+    const spelled=respellAtMidi(soundingMidi,tones[v.tone]);
+    return {
+      staff:v.staff,
+      note:spelled.note,
+      letter:spelled.letter,
+      acc:spelled.acc,
+      octave:spelled.octave
+    };
+  });
+}
+
+function keySignatureMEI(key){
+  if(!key.sigCount)return "";
+  return `<keySig sig="${key.sigCount}${key.sigType}"/>`;
+}
+
+function keyDefaultAccidentals(key){
+  const out={C:"",D:"",E:"",F:"",G:"",A:"",B:""};
+  if(key.sigType==="s"){
+    ["F","C","G","D","A","E","B"].slice(0,key.sigCount).forEach(l=>out[l]="#");
+  }
+  if(key.sigType==="f"){
+    ["B","E","A","D","G","C","F"].slice(0,key.sigCount).forEach(l=>out[l]="b");
+  }
+  return out;
+}
+
+function meiAccidental(note,key){
+  const p=parseNote(note);
+  const defaults=keyDefaultAccidentals(key);
+  const desired=p.acc;
+  const def=defaults[p.letter];
+
+  if(desired===def)return "";
+  if(desired==="")return def ? 'n' : "";
+  if(desired==="#")return "s";
+  if(desired==="##")return "ss";
+  if(desired==="b")return "f";
+  if(desired==="bb")return "ff";
+  return "";
+}
+
+function meiNote(n,key){
+  const accid=meiAccidental(n.note,key);
+  return `<note pname="${n.letter.toLowerCase()}" oct="${n.octave}"${accid?` accid="${accid}"`:""}/>`;
+}
+
+function buildMEI(key,chord,inversion,templateIndex){
+  const notes=templateNotes(chord,inversion,templateIndex);
+  const upper=notes.filter(n=>n.staff===1).map(n=>meiNote(n,key)).join("");
+  const lower=notes.filter(n=>n.staff===2).map(n=>meiNote(n,key)).join("");
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.0">
+<music><body><mdiv><score>
+<scoreDef meter.count="4" meter.unit="4">
+<staffGrp>
+<staffDef n="1" lines="5" clef.shape="G" clef.line="2"/>
+<staffDef n="2" lines="5" clef.shape="F" clef.line="4"/>
+</staffGrp>
+${keySignatureMEI(key)}
+</scoreDef>
+<section>
+<measure n="1">
+<staff n="1"><layer n="1"><chord dur="1">${upper}</chord></layer></staff>
+<staff n="2"><layer n="1"><chord dur="1">${lower}</chord></layer></staff>
+</measure>
+</section>
+</score></mdiv></body></music>
+</mei>`;
+}
+
+function renderQuestion(){
+  if(!vrvToolkit||!current)return;
+  vrvToolkit.setOptions({
+    scale:40,
+    pageHeight:400,
+    adjustPageWidth:true,
+    pageMarginTop:0,
+    pageMarginBottom:0,
+    pageMarginLeft:50,
+    pageMarginRight:50
+  });
+
+  const mei=buildMEI(current.key,current.chord,current.inversion,current.voicingIndex);
+  const svg=vrvToolkit.renderData(mei,{});
+  document.getElementById("notation").innerHTML=svg||"";
+  document.getElementById("status").textContent=svg
+    ? ""
+    : "Verovio could not engrave this grand staff.";
+}
+
+function renderChoices(){
+  const box=document.getElementById("choices");
+  box.innerHTML="";
+  const targets=current.key.mode==="major"?MAJOR_TARGETS:MINOR_TARGETS;
+
+  targets.forEach(target=>{
+    const b=document.createElement("button");
+    if(target.gap){
+      b.className="gap";
+      b.disabled=true;
+      b.setAttribute("aria-hidden","true");
+    }else{
+      b.textContent=target.label;
+      b.dataset.target=target.key;
+      b.addEventListener("click",()=>answerFunction(b));
+    }
+    box.appendChild(b);
+  });
+}
+
+function renderInversionChoices(){
+  document.querySelectorAll(".inv").forEach(button=>{
+    button.classList.remove("correct","wrong");
+    button.disabled=false;
+  });
+}
+
+function newQuestion(){
+  document.getElementById("feedback").textContent="";
+  document.getElementById("next").style.display="none";
+
+  const allKeys=[...MAJOR_KEYS,...MINOR_KEYS];
+  const key=allKeys[Math.floor(Math.random()*allKeys.length)];
+
+  const targets=key.mode==="major"
+    ? MAJOR_TARGETS
+    : MINOR_TARGETS.filter(t=>!t.gap);
+
+  const target=targets[Math.floor(Math.random()*targets.length)];
+  const inversions=["root","6","6-4-3","4-2"];
+  const inversion=inversions[Math.floor(Math.random()*inversions.length)];
+  const voicingIndex=Math.floor(Math.random()*2);
+
+  current={
+    key,
+    targetKey:target.key,
+    chord:spellSecondaryDominant(key,target),
+    inversion,
+    voicingIndex,
+    functionAnswered:false,
+    inversionAnswered:false,
+    functionCorrect:false,
+    inversionCorrect:false
+  };
+
+  document.getElementById("key").textContent=key.name;
+  renderChoices();
+  renderInversionChoices();
+  renderQuestion();
+}
+
+function inversionLabel(inversion){
+  return {"root":"7","6":"65","6-4-3":"43","4-2":"42"}[inversion];
+}
+
+function answerFunction(button){
+  if(button.disabled)return;
+
+  document.querySelectorAll("#choices button:not(.gap)").forEach(b=>b.disabled=true);
+
+  const correct=button.dataset.target===current.targetKey;
+  button.classList.add(correct?"correct":"wrong");
+
+  if(!correct){
+    const right=document.querySelector(`[data-target="${current.targetKey}"]`);
+    if(right)right.classList.add("correct");
+  }
+
+  current.functionAnswered=true;
+  current.functionCorrect=correct;
+  updateFeedback();
+}
+
+function answerInversion(button){
+  if(button.disabled)return;
+
+  document.querySelectorAll(".inv").forEach(b=>b.disabled=true);
+
+  const correct=button.dataset.inversion===current.inversion;
+  button.classList.add(correct?"correct":"wrong");
+
+  if(!correct){
+    const right=document.querySelector(`[data-inversion="${current.inversion}"]`);
+    if(right)right.classList.add("correct");
+  }
+
+  current.inversionAnswered=true;
+  current.inversionCorrect=correct;
+  updateFeedback();
+}
+
+function updateFeedback(){
+  const messages=[];
+
+  if(current.functionAnswered){
+    messages.push(current.functionCorrect
+      ? "Function correct."
+      : `Function: V7/${current.targetKey}.`);
+  }
+
+  if(current.inversionAnswered){
+    messages.push(current.inversionCorrect
+      ? "Inversion correct."
+      : `Inversion: ${inversionLabel(current.inversion)}.`);
+  }
+
+  document.getElementById("feedback").textContent=messages.join(" ");
+
+  if(current.functionAnswered&&current.inversionAnswered){
+    total++;
+    if(current.functionCorrect&&current.inversionCorrect)correctCount++;
+    document.getElementById("score").textContent=`Score: ${correctCount} / ${total}`;
+    document.getElementById("next").style.display="inline-block";
+  }
+}
+
+document.querySelectorAll(".inv").forEach(button=>{
+  button.addEventListener("click",()=>answerInversion(button));
+});
+document.getElementById("next").addEventListener("click",newQuestion);
+
+document.addEventListener("DOMContentLoaded",()=>{
+  if(!window.verovio||!verovio.module){
+    document.getElementById("status").textContent=
+      "Verovio did not load. Check your internet connection and refresh.";
+    return;
+  }
+
+  verovio.module.onRuntimeInitialized=()=>{
+    vrvToolkit=new verovio.toolkit();
+    document.getElementById("status").textContent="";
+    newQuestion();
+  };
+});
+</script>
+</body>
+</html>
